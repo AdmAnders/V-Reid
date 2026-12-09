@@ -1,0 +1,62 @@
+# Settings of the paper (Ergin & Keceli, CVIU 267, 104743, 2026), Sec. 3 and Sec. 4.2.
+# Dataset files override what differs; any key can be changed with --opts key=value.
+
+MODEL:
+  backbone: convnext_large.fb_in22k   # ConvNeXt-Large pretrained on ImageNet-22K (timm); resnet50.tv_in1k for the R50 rows
+  pretrained: true
+  last_stride: 1                      # 14 x 14 feature map at 224 px (h2 = H/2 = 7, Sec. 3.2); 2 = stock 7 x 7 map
+  use_gfam: true                      # false -> "Baseline + GLPE" ablation
+  use_glpe: true                      # false -> global branch only ("Baseline (+ OT-GFAM)" ablation)
+  gfam_dim: null                      # null = backbone channels; e.g. 1024 to project ResNet-50's 2048 channels first
+  gfam_depth: 1                       # one OT-GFAM block = W-GFAM + SW-GFAM (Fig. 2)
+  window_size: 7                      # M = 7, shift = M // 2 = 3 (Eq. 14)
+  head_dim: 128                       # attention heads = channels / head_dim (12 for ConvNeXt-L)
+  onn_order: 3                        # Q of the operational neuron (Eq. 7)
+  onn_high_order_init: 0.1            # initial scale of the x^2, x^3 weights (stability, Sec. 5)
+  gate_reduction: 4                   # channel gate MLP C -> C/4 -> C (Eq. 6)
+  mlp_ratio: 4.0                      # MLP branch C -> 4C -> C
+  gfam_residual: true                 # residual path inside each sub-block (Sec. 4.4)
+  drop_path: 0.0
+  pooling: avg                        # GAP per stripe (Eqs. 18-20); "gem" for GeM (Eq. 1)
+  descriptor: mean                    # E = mean of the 6 unit embeddings (Eq. 21); "concat" also possible
+  bnneck: false                       # optional BNNeck before the classifiers (not in the paper)
+
+INPUT:
+  img_size: [224, 224]
+  pad: 10                             # pad + random crop
+  color_jitter: 0.1
+  random_erasing: 0.5
+
+SOLVER:
+  optimizer: adam                     # Adam, lr 3.5e-4, weight decay 5e-4 (Sec. 4.2)
+  lr: 3.5e-4
+  weight_decay: 5.0e-4
+  backbone_lr_mult: 1.0               # lr of the pretrained backbone relative to lr
+  warmup_epochs: 10                   # linear warm-up (Sec. 4.2)
+  warmup_factor: 0.01
+  scheduler: cosine                   # cosine decay after warm-up | step
+  min_lr: 1.0e-6
+  steps: [40, 70]                     # only for scheduler: step
+  epochs: 120
+  batch_size: 32                      # 8 identities x 4 images (Sec. 4.2)
+  num_instances: 4
+  grad_clip: 5.0
+  amp: bf16                           # bf16 autocast on A100 (ONN powers are always fp32); "off" for fp32
+  channels_last: true
+  checkpoint_every: 1
+  eval_every: 10                      # monitoring only; the final model is the last epoch
+  val_ids: 0                          # >0: hold out this many training identities and keep best_model.pth by validation mAP
+
+LOSS:
+  label_smoothing: 0.1
+  triplet_margin: 0.3
+  triplet_mining: hard                # hard | all
+  lambda_ce: 1.0                      # Eq. 2
+  lambda_tri: 0.5
+
+TEST:
+  rerank: [20, 6, 0.3]                # k-reciprocal re-ranking (k1, k2, lambda)
+  max_rerank: 45000                   # skip re-ranking above this many query+gallery images (RAM)
+  flip_test: false
+  trials: 10                          # random query/gallery draws (VehicleID, VRU)
+  eval_batch: 128

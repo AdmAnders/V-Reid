@@ -1,0 +1,9 @@
+# Synthetic VehicleX (training only) -> direct transfer to VeRi-776 (paper Table 8)
+_BASE_: base.yml
+DATASET: vehiclex
+TEST:
+  protocol: official
+  test_dataset: veri776               # evaluated on VeRi-776 without fine-tuning or re-ranking
+  rerank: null
+  test_sets: [default]
+  eval_set: default

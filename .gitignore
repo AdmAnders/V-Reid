@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.pth
+*.pt
+/data/
+/outputs/
+/results/
+/quick_check/
+.ipynb_checkpoints/
+.DS_Store

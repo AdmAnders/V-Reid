@@ -1,0 +1,6 @@
+_BASE_: base.yml
+DATASET: veri776
+TEST:
+  protocol: official                  # image_query vs image_test, same-camera matches ignored
+  test_sets: [default]
+  eval_set: default

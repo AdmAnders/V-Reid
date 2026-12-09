@@ -1,0 +1,6 @@
+_BASE_: base.yml
+DATASET: vehicleid
+TEST:
+  protocol: gallery1                  # one random gallery image per vehicle, the rest are queries
+  test_sets: [800, 1600, 2400]        # Small / Medium / Large (paper Table 3: Large)
+  eval_set: 800
