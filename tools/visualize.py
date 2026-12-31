@@ -1,7 +1,7 @@
 """Qualitative figures of the paper.
 
 ranking : top-5 retrievals for random queries, true matches green / false red (Fig. 9). The
-          query image itself and same-camera images of the same vehicle are excluded.
+          matching the active protocol: VRU feature-based Gallery1 uses no filename/camera filter.
 gradcam : Grad-CAM on the OT-GFAM output for the global-branch identity logit (Fig. 6).
 tsne    : t-SNE of the descriptors of random test identities (Fig. 7).
 
@@ -23,20 +23,27 @@ from PIL import Image                                                           
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from opvreid.config import get_config                                              # noqa: E402
 from opvreid.data import build_transforms, get_dataset                             # noqa: E402
-from opvreid.evaluation import extract_features, split_query_gallery               # noqa: E402
+from opvreid.evaluation import extract_features, split_query_gallery
+from opvreid.evaluation.profiles import feature_gallery1               # noqa: E402
 from opvreid.models import load_weights                                            # noqa: E402
 
 
-def query_gallery(ds, cfg):
+def query_gallery(ds, cfg, model, tf, dev, a):
     if ds.name == "veri776":
         return ds.test("default")
     recs = ds.test(cfg["test_sets"][0])
-    qi, gi = split_query_gallery(recs, cfg["protocol"], seed=0)
+    if cfg["protocol"] == "feature_gallery1":
+        if len({r["pid"] for r in recs}) != 1200:
+            raise ValueError("VRU Gallery1 expects 1200 identities")
+        f = extract_features(model, recs, tf, dev, cfg["eval_batch"], a.num_workers, cfg["amp"], flip=False)
+        qi, gi = feature_gallery1(recs, f)
+    else:
+        qi, gi = split_query_gallery(recs, cfg["protocol"], seed=0)
     return [recs[i] for i in qi], [recs[i] for i in gi]
 
 
 def ranking(model, ds, cfg, tf, dev, a):
-    q, g = query_gallery(ds, cfg)
+    q, g = query_gallery(ds, cfg, model, tf, dev, a)
     rnd = random.Random(a.seed)
     qs = rnd.sample(q, min(a.num, len(q)))
     gf = extract_features(model, g, tf, dev, cfg["eval_batch"], a.num_workers, cfg["amp"])
@@ -45,8 +52,10 @@ def ranking(model, ds, cfg, tf, dev, a):
     ax = np.atleast_2d(ax)
     for i, r in enumerate(qs):
         d = (2 - 2 * qf[i:i + 1] @ gf.t())[0].numpy()
-        keep = [j for j in np.argsort(d) if g[j]["name"] != r["name"]
-                and not (r["camid"] >= 0 and g[j]["pid"] == r["pid"] and g[j]["camid"] == r["camid"])][:5]
+        order = np.argsort(d)
+        keep = (order[:5] if cfg.get("metric_mode") == "gasnet" else
+                [j for j in order if g[j]["name"] != r["name"] and not
+                 (r["camid"] >= 0 and g[j]["pid"] == r["pid"] and g[j]["camid"] == r["camid"])][:5])
         ax[i, 0].imshow(Image.open(r["path"]).convert("RGB"))
         ax[i, 0].set_title(f"query {r['pid']}", color="blue", fontsize=8)
         for k, j in enumerate(keep):
@@ -63,7 +72,7 @@ def ranking(model, ds, cfg, tf, dev, a):
 
 
 def gradcam(model, ds, cfg, tf, dev, a):
-    q, _ = query_gallery(ds, cfg)
+    q, _ = query_gallery(ds, cfg, model, tf, dev, a)
     recs = random.Random(a.seed).sample(q, min(a.num, len(q)))
     acts = {}
     target = model.ot_gfam if cfg.get("use_gfam", True) else model.backbone
@@ -97,7 +106,7 @@ def gradcam(model, ds, cfg, tf, dev, a):
 
 def tsne(model, ds, cfg, tf, dev, a):
     from sklearn.manifold import TSNE
-    q, g = query_gallery(ds, cfg)
+    q, g = query_gallery(ds, cfg, model, tf, dev, a)
     recs = q + g
     ids = sorted({r["pid"] for r in recs})
     keep = set(random.Random(a.seed).sample(ids, min(a.num, len(ids))))

@@ -1,0 +1,6 @@
+_BASE_: base.yml
+DATASET: vru
+TEST:
+  protocol: query1                    # one random query image per vehicle, the rest form the gallery (VRU release)
+  test_sets: [1200, 2400, 8000]       # Small / Medium / Large
+  eval_set: 1200

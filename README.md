@@ -1,8 +1,8 @@
 # OpV-ReID: Adaptive Vehicle Re-Identification via Operational Attention and Multi-Part Embedding
 
 [![Paper](https://img.shields.io/badge/CVIU-2026-blue)](https://doi.org/10.1016/j.cviu.2026.104743)
-[![Train in Colab](https://img.shields.io/badge/Colab-Train-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/main/notebooks/OpV-ReID_Train.ipynb)
-[![Test in Colab](https://img.shields.io/badge/Colab-Test-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/main/notebooks/OpV-ReID_Test.ipynb)
+[![Train in Colab](https://img.shields.io/badge/Colab-Train-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/gasnet1200-evaluation/notebooks/OpV-ReID_Train.ipynb)
+[![Test in Colab](https://img.shields.io/badge/Colab-Test-F9AB00?logo=googlecolab&logoColor=white)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/gasnet1200-evaluation/notebooks/OpV-ReID_Test.ipynb)
 [![PyTorch](https://img.shields.io/badge/PyTorch-timm-EE4C2C?logo=pytorch&logoColor=white)](https://github.com/huggingface/pytorch-image-models)
 [![License: MIT](https://img.shields.io/badge/Code-MIT-green)](LICENSE)
 
@@ -44,8 +44,8 @@ flowchart LR
 
 | Notebook | What it does | Open |
 |---|---|---|
-| [`OpV-ReID_Train.ipynb`](notebooks/OpV-ReID_Train.ipynb) | Trains with the paper's recipe on VeRi-776, VehicleID, VRU or VehicleX; resumes automatically | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/main/notebooks/OpV-ReID_Train.ipynb) |
-| [`OpV-ReID_Test.ipynb`](notebooks/OpV-ReID_Test.ipynb) | Evaluates weights (also cross-domain) and draws retrieval / Grad-CAM / t-SNE figures | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/main/notebooks/OpV-ReID_Test.ipynb) |
+| [`OpV-ReID_Train.ipynb`](notebooks/OpV-ReID_Train.ipynb) | Trains with the paper's recipe on VeRi-776, VehicleID, VRU or VehicleX; resumes automatically | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/gasnet1200-evaluation/notebooks/OpV-ReID_Train.ipynb) |
+| [`OpV-ReID_Test.ipynb`](notebooks/OpV-ReID_Test.ipynb) | Evaluates weights (also cross-domain) and draws retrieval / Grad-CAM / t-SNE figures | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/AdmAnders/V-Reid/blob/gasnet1200-evaluation/notebooks/OpV-ReID_Test.ipynb) |
 
 Both open with an **A100 / High-RAM** runtime preselected (Colab Pro / Pro+ or pay-as-you-go). Put the dataset archive
 on Google Drive ([layout](#google-drive-layout)), set `DATASET` in the *Settings* cell and choose *Runtime → Run all*.
@@ -132,10 +132,15 @@ python tools/test.py --dataset veri776 --data_dir /content/data/veri776 \
 |---|---|---|
 | VeRi-776 | query / test | official lists; same-camera images of the same vehicle are ignored |
 | VehicleID | 800 / 1600 / 2400 | per vehicle one random gallery image, all others are queries; mean ± std over 10 draws |
-| VRU | 1200 / 2400 / 8000 | per vehicle one random query image, the others form the gallery (VRU release); mean ± std over 10 draws |
+| VRU (this experimental branch) | 1200 identities | per vehicle the image nearest the normalized feature center is the single gallery image; all remaining images are queries; one deterministic evaluation |
 
-Metrics: mAP and Rank-1/5/10 on L2-normalised descriptors (Euclidean distance), with and without k-reciprocal
-re-ranking (k1 = 20, k2 = 6, λ = 0.3). Re-ranking is skipped above 45 000 query + gallery images (VRU-8000) for RAM.
+Metrics: mAP and Rank-1/5/10 on L2-normalised descriptors, with and without k-reciprocal
+re-ranking (k1 = 20, k2 = 6, λ = 0.3). The VRU default uses cosine distance and GASNet-style unfiltered CMC/AP;
+it is **feature-based Gallery1, not GASNet's original Query1 protocol**. Both training monitoring and standalone testing
+use only the official 1200-identity list, with its identity count and protocol saved in the logs. For the historical VRU
+Query1 configuration use the explicit `--eval-profile standard` option (and `--sizes 1200 2400 8000` if desired in testing).
+To run plain cosine evaluation use `--opts rerank=None flip_test=False`. See [evaluation details](docs/EVALUATION.md).
+Re-ranking is skipped above 45 000 query + gallery images for RAM.
 
 Complexity (Table 7) is measured, not estimated: `python tools/profile_model.py --sizes 224 384 480`.
 Figures: `python tools/visualize.py {ranking|gradcam|tsne} --dataset ... --weights ...`.
@@ -161,7 +166,7 @@ Figures: `python tools/visualize.py {ranking|gradcam|tsne} --dataset ... --weigh
 | ResNet-50 | 89.95 | 96.10 | 98.20 | 89.11 | 85.42 | 97.00 |
 | ConvNeXt-L | 91.41 | 97.91 | 99.11 | 90.27 | 88.37 | 97.80 |
 
-These are the numbers published in the article. They have not yet been re-derived with this repository; results of
+These are the numbers published in the article, not results of the experimental Gallery1 configuration. They have not yet been re-derived with this repository; results of
 retraining with the code here will be added when available.
 
 ## Implementation notes
@@ -222,3 +227,4 @@ Code: MIT ([LICENSE](LICENSE)). Vehicle images are not included and remain under
 ## Contact
 
 Hidayet Ergin – <hidayetergin@hacettepe.edu.tr>
+

@@ -21,10 +21,12 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from opvreid.config import get_config                                                    # noqa: E402
+from opvreid.config import get_config, parse_opts                                                    # noqa: E402
 from opvreid.data import ImageDataset, RandomIdentitySampler, build_transforms, get_dataset  # noqa: E402
 from opvreid.evaluation import (evaluate_test_set, extract_features, format_result,       # noqa: E402
                                 overlap, split_query_gallery)
+from opvreid.evaluation.profiles import (default_profile, evaluation_label, profile_config_name,
+                                         resolve_test_profile)                                  # noqa: E402
 from opvreid.evaluation.metrics import evaluate                                          # noqa: E402
 from opvreid.losses import ReIDLoss                                                      # noqa: E402
 from opvreid.models import build_model                                                   # noqa: E402
@@ -81,13 +83,23 @@ def main():
     ap.add_argument("--test_data_dir", help="VeRi-776 folder for the VehicleX -> VeRi-776 evaluation")
     ap.add_argument("--out_dir", required=True)
     ap.add_argument("--config", help="YAML file (default: configs/<dataset>.yml)")
+    ap.add_argument("--eval-profile", choices=["standard", "gasnet1200"], default=None,
+                    help="VRU defaults to feature-based Gallery1; standard selects legacy Query1")
     ap.add_argument("--opts", nargs="*", default=[], help="config overrides, e.g. --opts epochs=60 amp=off")
     ap.add_argument("--num_workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max_iters", type=int, default=0, help=">0: truncate every epoch (pipeline test only)")
     a = ap.parse_args()
 
-    cfg = get_config(a.config or a.dataset, a.opts)
+    profile = default_profile(a.dataset, a.eval_profile)
+    try:
+        cfg = get_config(profile_config_name(a.dataset, a.config, profile), a.opts)
+        cfg, sizes = resolve_test_profile(a.dataset, None, cfg, profile, parse_opts(a.opts))
+    except (ValueError, TypeError, KeyError) as exc:
+        ap.error(str(exc))
+    if profile == "gasnet1200":
+        print(f"VRU | protocol: {cfg['protocol']} | evaluated identities: {sizes[0]} | metric: {cfg['metric_mode']}",
+              flush=True)
     os.makedirs(a.out_dir, exist_ok=True)
     seed_all(a.seed)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -97,16 +109,21 @@ def main():
     ds = get_dataset(a.dataset, a.data_dir)
     train_recs, val_recs = hold_out(ds.train(), cfg["val_ids"], a.seed)
     test_name = cfg.get("test_dataset", a.dataset)
+    if profile == "gasnet1200" and test_name != "vru":
+        ap.error("gasnet1200 requires VRU as the evaluation dataset")
     test_ds = ds if test_name == a.dataset else (
         get_dataset(test_name, a.test_data_dir) if a.test_data_dir else None)
     if test_name == a.dataset:                                   # train / test must be disjoint
         for s in cfg["test_sets"]:
             t = ds.test(s)
             t = t[0] + t[1] if isinstance(t, tuple) else t
+            if profile == "gasnet1200" and len({r["pid"] for r in t}) != 1200:
+                ap.error("VRU evaluation requires exactly 1200 vehicle identities")
             ov = overlap(train_recs, t)
-            print(f"train / test-{s} overlap: {ov['images']} images, {ov['ids']} identities", flush=True)
+            label = evaluation_label(s, profile) if profile == "gasnet1200" else f"test-{s}"
+            print(f"train / {label} overlap: {ov['images']} images, {ov['ids']} identities", flush=True)
             if ov["images"] or ov["ids"]:
-                sys.exit(f"the training split shares images or identities with test-{s}: use the official split lists")
+                sys.exit(f"the training split shares images or identities with {label}: use the official split lists")
     pids = sorted({r["pid"] for r in train_recs})
     pid2label = {p: i for i, p in enumerate(pids)}
     print(f"train: {len(train_recs)} images, {len(pids)} identities"
@@ -155,6 +172,9 @@ def main():
     def feats(recs):
         return extract_features(model, recs, test_tf, dev, cfg["eval_batch"], a.num_workers, cfg["amp"],
                                 cfg["flip_test"])
+
+    def selection_feats(recs):
+        return extract_features(model, recs, test_tf, dev, cfg["eval_batch"], a.num_workers, cfg["amp"], False)
 
     # ---------------- training ----------------
     for epoch in range(start_epoch, cfg["epochs"]):
@@ -210,9 +230,18 @@ def main():
                 print(f">> best_model.pth (validation mAP {best_map:.2%})", flush=True)
         if test_ds is not None and cfg["eval_every"] and ((epoch + 1) % cfg["eval_every"] == 0 or epoch + 1 == cfg["epochs"]):
             mon = {**cfg, "trials": 1}
-            res = evaluate_test_set(feats, test_ds, cfg["eval_set"], mon, log=lambda s: None)
-            log[f"test_{cfg['eval_set']}"] = res["mean"]
-            print(format_result(f"test-{cfg['eval_set']}", res), flush=True)
+            select_fn = selection_feats if profile == "gasnet1200" and cfg["flip_test"] else None
+            res = evaluate_test_set(feats, test_ds, cfg["eval_set"], mon, log=lambda s: None,
+                                    selection_feat_fn=select_fn)
+            if profile == "gasnet1200":
+                log["evaluation"] = {"dataset": test_name, "evaluated_subset": cfg["eval_set"],
+                                     "protocol": cfg["protocol"], "metric_mode": cfg["metric_mode"],
+                                     "eval_profile": profile, "rerank": cfg["rerank"],
+                                     "flip_test": cfg["flip_test"], "results": res}
+            else:
+                log[f"test_{cfg['eval_set']}"] = res["mean"]
+            label = evaluation_label(cfg["eval_set"], profile) if profile == "gasnet1200" else f"test-{cfg['eval_set']}"
+            print(format_result(label, res), flush=True)
         if len(log) > 1:
             with open(os.path.join(a.out_dir, "eval_log.jsonl"), "a") as f:
                 f.write(json.dumps(log) + "\n")

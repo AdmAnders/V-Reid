@@ -11,7 +11,7 @@
 | `model_final.pth` | weights after the last epoch - the model to report |
 | `best_model.pth` | only with `val_ids > 0`: best validation mAP on held-out training identities |
 | `train_log.jsonl` | per epoch: loss, CE, triplet, training accuracy (global branch), lr, minutes, peak GPU memory |
-| `eval_log.jsonl` | monitoring evaluation every `eval_every` epochs (one random draw for VehicleID / VRU) |
+| `eval_log.jsonl` | monitoring evaluation every `eval_every` epochs (one random draw for VehicleID; deterministic feature-based Gallery1 for the VRU default, with subset and protocol metadata) |
 
 ## Useful overrides
 
@@ -35,5 +35,5 @@ iterations. If you run out of memory, use `amp=bf16` (default), `last_stride=2`,
 
 ## Train / test separation
 
-Before the first iteration the script compares every test list with the training split and stops if an image or an
-identity is shared. Use the official split files.
+Before the first iteration the script compares every evaluated test list with the training split and stops if an image or an identity is shared. Use the official split files. The VRU default on this branch evaluates only the official 1200-identity subset with feature-based Gallery1 and GASNet-style CMC/AP; the historical Query1 setting is available explicitly via `--eval-profile standard`. This changes evaluation, not training loss, model structure or optimisation.
+

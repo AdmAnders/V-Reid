@@ -7,11 +7,27 @@ unfiltered CMC/AP used by GASNet's active evaluation() function.
 import numpy as np
 
 
-def resolve_test_profile(dataset_name, requested_sizes, cfg, profile="standard"):
+def default_profile(dataset_name, profile=None):
+    """VRU uses the experimental Gallery1 profile by default; other datasets are unchanged."""
+    return profile if profile is not None else ("gasnet1200" if dataset_name == "vru" else "standard")
+
+
+def profile_config_name(dataset_name, config, profile):
+    """Keep the historical VRU Query1 recipe as an explicit comparison option."""
+    return config or ("vru_legacy" if dataset_name == "vru" and profile == "standard" else dataset_name)
+
+
+def evaluation_label(size, profile):
+    return "Evaluation" if profile == "gasnet1200" else ("test" if size == "default" else f"test-{size}")
+
+
+def resolve_test_profile(dataset_name, requested_sizes, cfg, profile=None, overrides=None):
     """Resolve sizes before loading model weights; never silently substitute a subset."""
     cfg = dict(cfg)
+    profile = default_profile(dataset_name, profile)
     if profile == "standard":
         sizes = [s if s == "default" else int(s) for s in (requested_sizes or cfg["test_sets"])]
+        cfg.update(eval_profile="standard", metric_mode="standard")
         return cfg, sizes
     if profile != "gasnet1200":
         raise ValueError(f"Unknown evaluation profile: {profile}")
@@ -19,8 +35,12 @@ def resolve_test_profile(dataset_name, requested_sizes, cfg, profile="standard")
         raise ValueError("gasnet1200 is a VRU-only evaluation profile")
     if requested_sizes is not None and [int(s) for s in requested_sizes] != [1200]:
         raise ValueError("gasnet1200 requires --sizes 1200 (or no --sizes); no other subset is evaluated")
-    cfg.update(eval_profile="gasnet1200", protocol="feature_gallery1",
-               metric_mode="gasnet", test_sets=[1200], trials=1)
+    required = dict(eval_profile="gasnet1200", protocol="feature_gallery1",
+                    metric_mode="gasnet", test_sets=[1200], eval_set=1200, trials=1)
+    for key, expected in required.items():
+        if key in (overrides or {}) and overrides[key] != expected:
+            raise ValueError(f"gasnet1200 requires {key}={expected!r}; remove the conflicting override")
+    cfg.update(required)
     return cfg, [1200]
 
 

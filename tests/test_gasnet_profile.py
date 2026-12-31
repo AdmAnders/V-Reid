@@ -1,5 +1,8 @@
-"""CPU-only tests for the opt-in evaluation profile."""
+"""CPU-only tests for the default VRU Gallery1 evaluation profile."""
 import importlib.util
+import importlib
+import sys
+import types
 from pathlib import Path
 import unittest
 import numpy as np
@@ -26,6 +29,82 @@ class ProfileTests(unittest.TestCase):
             profiles.resolve_test_profile("vehicleid", None, cfg, "gasnet1200")
         _, normal = profiles.resolve_test_profile("vru", ["8000"], cfg, "standard")
         self.assertEqual(normal, [8000])
+
+    def test_vru_defaults_and_legacy_opt_in(self):
+        root = path.parents[2]
+        spec = importlib.util.spec_from_file_location("eval_config", root / "opvreid/config.py")
+        config = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(config)
+        cfg = config.get_config("vru")
+        self.assertEqual(cfg["protocol"], "feature_gallery1")
+        self.assertEqual(cfg["test_sets"], [1200])
+        self.assertEqual(cfg["eval_set"], 1200)
+        self.assertEqual(cfg["trials"], 1)
+        self.assertEqual(cfg["metric_mode"], "gasnet")
+        resolved, sizes = profiles.resolve_test_profile("vru", None, cfg)
+        self.assertEqual(sizes, [1200])
+        self.assertEqual(resolved["eval_set"], 1200)
+        self.assertEqual(resolved["eval_profile"], "gasnet1200")
+        self.assertEqual(profiles.evaluation_label(1200, resolved["eval_profile"]), "Evaluation")
+        for override in ({"protocol": "query1"}, {"test_sets": [8000]}, {"eval_set": 8000}, {"trials": 10}):
+            with self.assertRaises(ValueError):
+                profiles.resolve_test_profile("vru", None, cfg, overrides=override)
+        legacy = config.get_config(profiles.profile_config_name("vru", None, "standard"))
+        legacy, sizes = profiles.resolve_test_profile("vru", None, legacy, "standard")
+        self.assertEqual(sizes, [1200, 2400, 8000])
+        self.assertEqual(legacy["protocol"], "query1")
+        self.assertEqual(legacy["trials"], 10)
+        self.assertEqual(legacy["metric_mode"], "standard")
+        self.assertEqual(profiles.default_profile("vehicleid"), "standard")
+
+    def test_full_synthetic_gallery1_evaluation(self):
+        # Import the real protocol/metric modules without the PyTorch inference package.
+        package = types.ModuleType("_cpu_eval")
+        package.__path__ = [str(path.parent)]
+        sys.modules[package.__name__] = package
+        protocols = importlib.import_module("_cpu_eval.protocols")
+
+        class Array(np.ndarray):
+            def t(self):
+                return self.T
+            def numpy(self):
+                return np.asarray(self)
+
+        rng = np.random.default_rng(12)
+        centers = rng.normal(size=(1200, 32))
+        centers /= np.linalg.norm(centers, axis=1, keepdims=True)
+        features = np.repeat(centers, 3, axis=0).astype(np.float32).view(Array)
+        records = [{"pid": i, "camid": 0, "name": f"{i}-{j}.jpg"}
+                   for i in range(1200) for j in range(3)]
+        class Dataset:
+            name = "vru"
+            def test(self, size):
+                if size != 1200:
+                    raise AssertionError(f"Unexpected subset {size}")
+                return records
+        cfg, _ = profiles.resolve_test_profile("vru", None, {"rerank": None, "max_rerank": 45000})
+        calls = []
+        def feat_fn(recs):
+            calls.append(len(recs))
+            return features
+        res = protocols.evaluate_test_set(feat_fn, Dataset(), 1200, cfg, log=lambda _: None)
+        self.assertEqual(calls, [3600])
+        self.assertEqual(len(res["trials"]), 1)
+        self.assertIsNone(res["std"])
+        trial = res["trials"][0]
+        self.assertEqual(trial["gallery_images"], 1200)
+        self.assertEqual(trial["query_images"], 2400)
+        self.assertEqual(trial["evaluated_subset"], 1200)
+        self.assertEqual(trial["evaluated_identities"], 1200)
+        self.assertEqual(trial["gallery_selection"], "nearest_normalized_feature_center")
+        self.assertEqual(trial["without_reranking"]["valid_queries"], 2400)
+        self.assertEqual(trial["without_reranking"]["invalid_queries"], 0)
+        self.assertGreaterEqual(trial["without_reranking"]["mAP"], trial["without_reranking"]["rank1"])
+        out = protocols.format_result(profiles.evaluation_label(1200, "gasnet1200"), res)
+        self.assertNotIn("test-1200", out)
+        self.assertNotIn("±", out)
+        with self.assertRaises(ValueError):
+            protocols.evaluate_test_set(feat_fn, Dataset(), 8000, cfg)
 
     def test_feature_gallery_is_disjoint_and_deterministic(self):
         records = [{"pid": i} for i in [5, 5, 5, 2, 2, 2]]
@@ -69,3 +148,4 @@ class ProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

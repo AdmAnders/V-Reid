@@ -77,7 +77,8 @@ def evaluate_test_set(feat_fn, dataset, size, cfg, log=print, selection_feat_fn=
             r["gallery_selection"] = "nearest_normalized_feature_center"
         trials.append(r)
         log(f"   trial {t + 1}/{cfg['trials']}: " + short(r))
-    return {"trials": trials, "mean": _agg(trials, np.mean), "std": _agg(trials, np.std)}
+    return {"trials": trials, "mean": _agg(trials, np.mean),
+            "std": None if profile == "gasnet1200" else _agg(trials, np.std)}
 
 
 def _agg(trials, fn):
@@ -117,5 +118,3 @@ def overlap(train_recs, test_recs):
     tn = {r["name"] for r in train_recs}
     tp = {r["pid"] for r in train_recs}
     return {"images": len(tn & {r["name"] for r in test_recs}), "ids": len(tp & {r["pid"] for r in test_recs})}
-
-
