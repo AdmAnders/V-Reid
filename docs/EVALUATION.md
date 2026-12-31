@@ -10,7 +10,7 @@
 |---|---|
 | VeRi-776 | official query vs gallery |
 | VehicleID | one random gallery per vehicle, remaining images as queries; 10 draws |
-| VRU (this branch) | feature-based Gallery1 on the official 1200-identity subset, deterministic |
+| VRU (experimental default) | feature-based Gallery1 on the official 1200-identity subset, deterministic |
 
 ## Experimental VRU default (training monitoring and standalone testing)
 

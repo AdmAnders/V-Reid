@@ -35,5 +35,5 @@ iterations. If you run out of memory, use `amp=bf16` (default), `last_stride=2`,
 
 ## Train / test separation
 
-Before the first iteration the script compares every evaluated test list with the training split and stops if an image or an identity is shared. Use the official split files. The VRU default on this branch evaluates only the official 1200-identity subset with feature-based Gallery1 and GASNet-style CMC/AP; the historical Query1 setting is available explicitly via `--eval-profile standard`. This changes evaluation, not training loss, model structure or optimisation.
+Before the first iteration the script compares every evaluated test list with the training split and stops if an image or an identity is shared. Use the official split files. The VRU default evaluates only the official 1200-identity subset with feature-based Gallery1 and GASNet-style CMC/AP; the historical Query1 setting is available explicitly via `--eval-profile standard`. This changes evaluation, not training loss, model structure or optimisation.
 
