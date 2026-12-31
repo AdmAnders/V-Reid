@@ -51,7 +51,7 @@ def main():
     if a.eval_profile == "standard":
         print(f"weights: {a.weights} | dataset: {a.dataset} | protocol: {cfg['protocol']} | test sets: {sizes}", flush=True)
     else:
-        print(f"weights: {a.weights} | dataset: {a.dataset} | protocol: {cfg['protocol']} | profile: {a.eval_profile}", flush=True)
+        print(f"weights: {a.weights} | dataset: {a.dataset} | protocol: {cfg['protocol']}, flush=True)
 
     def feats(recs):
         return extract_features(model, recs, test_tf, dev, cfg["eval_batch"], a.num_workers, cfg["amp"],
