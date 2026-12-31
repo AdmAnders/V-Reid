@@ -14,6 +14,7 @@ import numpy as np
 
 
 from .metrics import evaluate
+from .profiles import feature_gallery1
 
 
 def split_query_gallery(records, protocol, seed):
@@ -39,8 +40,15 @@ def split_query_gallery(records, protocol, seed):
     return q, g
 
 
-def evaluate_test_set(feat_fn, dataset, size, cfg, log=print):
+def evaluate_test_set(feat_fn, dataset, size, cfg, log=print, selection_feat_fn=None):
     """feat_fn(records) -> L2-normalised features. Returns {"trials": [...], "mean": {...}, "std": {...}}."""
+    profile = cfg.get("eval_profile", "standard")
+    if profile == "gasnet1200":
+        if dataset.name != "vru" or size != 1200:
+            raise ValueError("gasnet1200 requires the actual VRU test-1200 subset")
+        if cfg.get("protocol") != "feature_gallery1" or cfg.get("trials") != 1 or cfg.get("metric_mode") != "gasnet":
+            raise ValueError("gasnet1200 requires feature_gallery1, GASNet metrics and one deterministic draw")
+    metric_mode = cfg.get("metric_mode", "standard")
     rerank = tuple(cfg["rerank"]) if cfg.get("rerank") else None
     if dataset.name in ("veri776",):
         q, g = dataset.test(size)
@@ -49,13 +57,24 @@ def evaluate_test_set(feat_fn, dataset, size, cfg, log=print):
         res["query_images"], res["gallery_images"] = len(q), len(g)
         return {"trials": [res], "mean": res, "std": None}
     records = dataset.test(size)
+    if profile == "gasnet1200":
+        n_ids = len({r["pid"] for r in records})
+        if n_ids != 1200:
+            raise ValueError(f"VRU test-1200 must have 1200 identities; found {n_ids}")
     feats = feat_fn(records)
+    if cfg["protocol"] == "feature_gallery1":
+        selection_feats = selection_feat_fn(records) if selection_feat_fn else feats
+        fixed_split = feature_gallery1(records, selection_feats)
     trials = []
     for t in range(cfg["trials"]):
-        qi, gi = split_query_gallery(records, cfg["protocol"], seed=t)
+        qi, gi = fixed_split if cfg["protocol"] == "feature_gallery1" else split_query_gallery(records, cfg["protocol"], seed=t)
         r = evaluate(feats[qi], feats[gi], [records[i] for i in qi], [records[i] for i in gi],
-                     rerank, cfg["max_rerank"])
+                     rerank, cfg["max_rerank"], metric_mode=metric_mode)
         r["query_images"], r["gallery_images"] = len(qi), len(gi)
+        if profile == "gasnet1200":
+            r["evaluated_subset"] = 1200
+            r["evaluated_identities"] = n_ids
+            r["gallery_selection"] = "nearest_normalized_feature_center"
         trials.append(r)
         log(f"   trial {t + 1}/{cfg['trials']}: " + short(r))
     return {"trials": trials, "mean": _agg(trials, np.mean), "std": _agg(trials, np.std)}

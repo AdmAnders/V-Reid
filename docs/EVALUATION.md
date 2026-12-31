@@ -17,3 +17,16 @@ Cross-domain (Table 8): train on VehicleID or VehicleX and test on VeRi-776 with
 size of the weights does not matter.
 
 Results are saved to `results_<dataset>_<weights>.json` with every draw.
+
+## Explicit experimental VRU-1200 profile
+
+```bash
+python tools/test.py --dataset vru --data_dir /path/to/VRU --weights model_final.pth --eval-profile gasnet1200
+```
+
+This opt-in profile reads **only** `test_list_1200.txt` and verifies that it contains 1,200 vehicle identities. An omitted `--sizes` selects 1200; an explicit conflicting size (for example `--sizes 8000`) is rejected **before** loading the model. The ordinary test profiles remain available and unchanged.
+
+* For each vehicle, its image nearest the normalized feature center is gallery; the remaining records are query (one deterministic draw). With flip testing, gallery selection uses the unflipped features.
+* CMC and AP implement the active unfiltered [GASNet evaluation](https://github.com/GeoX-Lab/ReID/blob/main/GASNet/reid/evaluation_metrics/evaluate.py) using cosine distance. Same-ID positives, same-camera samples and filenames are **not** removed by the metric. Queries without positives are excluded from the mean and explicitly counted.
+* This **is not the original GASNet Query1 protocol**: selecting one gallery per ID using test features is a separate experimental setting. Report it as feature-based Gallery1, not as standard random Gallery1 or Query1. RR and flip options remain separately configurable; use `--opts rerank=None flip_test=False` for plain cosine evaluation.
+* Actual subset size, identity count, protocol, metric mode, valid/invalid queries and every draw are retained in the JSON. The profile has a separate output filename and does not replace standard results.
