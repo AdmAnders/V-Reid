@@ -98,7 +98,7 @@ def main():
     except (ValueError, TypeError, KeyError) as exc:
         ap.error(str(exc))
     if profile == "gasnet1200":
-        print(f"VRU | protocol: {cfg['protocol']} | evaluated identities: {sizes[0]} | metric: {cfg['metric_mode']}",
+        print(f"VRU | protocol: {cfg['protocol']}  | metric: {cfg['metric_mode']}",
               flush=True)
     os.makedirs(a.out_dir, exist_ok=True)
     seed_all(a.seed)
